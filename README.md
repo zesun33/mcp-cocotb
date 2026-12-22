@@ -83,22 +83,24 @@ The examples below illustrate tool requests and result fields. Timings, counts, 
 }
 ```
 
-#### 3. Automated Co-Simulation Runner (Passing Suite)
+#### 3. Co-simulation with one intentional failure
 ```json
 // Tool Call: cocotb_run {"verilog_sources": ["dff.v"], "toplevel": "dff", "python_module": "test_dff"}
 {
   "success": false,
   "totalTests": 3,
+  "executedTests": 3,
+  "skippedTests": 0,
   "passedTests": 2,
   "failedTests": 1,
   "durationSeconds": 0.04,
   "tests": [
-    { "name": "test_dff_reset", "classname": "test_dff", "time": 0.012, "status": "pass" },
-    { "name": "test_dff_toggle", "classname": "test_dff", "time": 0.018, "status": "pass" },
+    { "name": "test_dff_reset", "classname": "test_dff", "timeSeconds": 0.012, "status": "pass" },
+    { "name": "test_dff_toggle", "classname": "test_dff", "timeSeconds": 0.018, "status": "pass" },
     {
       "name": "test_dff_failing_assert",
       "classname": "test_dff",
-      "time": 0.010,
+      "timeSeconds": 0.010,
       "status": "fail",
       "failureMessage": "assert False, 'INTENTIONAL_ASSERTION_FAILURE'",
       "traceback": "Traceback (most recent call last):\n  File \"test_dff.py\", line 45, in test_dff_failing_assert\n    assert False, 'INTENTIONAL_ASSERTION_FAILURE'\nAssertionError: INTENTIONAL_ASSERTION_FAILURE"
@@ -107,8 +109,11 @@ The examples below illustrate tool requests and result fields. Timings, counts, 
 }
 ```
 
-#### 4. Instant Agent Self-Repair Loop
-Because `mcp-cocotb` captures the exact Python failure traceback (`AssertionError: INTENTIONAL_ASSERTION_FAILURE` at `line 45`), the LLM agent immediately knows what line and condition failed and can self-correct the RTL or testbench in a single turn without human intervention.
+#### 4. Interpreting results
+
+The intentional failure tests the reporting path. Inspect the DUT and the expected behavior before proposing a repair. Each invocation uses `sim_build/run-*/` and reads only its own `results.xml`. Use `resultsXmlPath` for the exact file. The caller can archive or remove that directory after inspection.
+
+`totalTests` includes skips. `executedTests` equals `passedTests` plus `failedTests`, which includes errors. A run succeeds only when at least one test executed, all executed tests passed, and the process completed with a zero exit code before timeout.
 
 ---
 

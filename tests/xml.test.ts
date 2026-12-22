@@ -1,4 +1,8 @@
 import test from "node:test";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { ToolRunner } from "../src/runner.js";
+import { runCocotb } from "../src/tools/run.js";
 import assert from "node:assert/strict";
 import { parseCocotbXml } from "../src/parsers/xml.js";
 
@@ -52,4 +56,56 @@ AssertionError: assert 0 == 1
   assert.equal(failed.name, "test_dff_failing");
   assert.equal(failed.failureType, "AssertionError");
   assert.ok(failed.traceback?.includes("AssertionError: assert 0 == 1"));
+});
+
+test("empty XML tags, errors and skips are counted as reported, never as passes", () => {
+  const xml = `<testsuite>
+    <testcase name="one"/><testcase name="two"><skipped/></testcase>
+    <testcase name="three"><failure/></testcase><testcase name="four"><error/></testcase>
+  </testsuite>`;
+  const r = parseCocotbXml(xml);
+  assert.equal(r.success, false);
+  assert.deepEqual([r.totalTests, r.executedTests, r.passedTests, r.failedTests, r.skippedTests], [4,3,1,2,1]);
+  assert.deepEqual(r.tests.map((t) => t.status), ["pass", "skip", "fail", "error"]);
+});
+
+test("empty, truncated, and skipped-only reports do not constitute a test run", () => {
+  for (const xml of ["", "<testsuite/>", '<testsuite><testcase name="x"/>',
+    '<testsuite><testcase name="x"><skipped/></testcase></testsuite>']) {
+    const r = parseCocotbXml(xml);
+    assert.equal(r.success, false);
+    assert.equal(r.executedTests, 0);
+    assert.ok(r.errors.length > 0);
+  }
+});
+
+test("a fresh passing XML cannot override timeout or nonzero exit", async () => {
+  const cwd = await fs.mkdtemp(path.resolve("fixtures", "process-"));
+  try {
+    for (const [exitCode, timedOut, success] of [[0, false, true], [1, false, false], [0, true, false]] as const) {
+      const runner = new ToolRunner();
+      runner.execute = async (_cmd, args) => {
+        const output = args.find((a) => a.startsWith("COCOTB_RESULTS_FILE="))!.split("=")[1];
+        await fs.writeFile(path.join(cwd, output), '<testsuite><testcase name="x"/></testsuite>');
+        return { stdout: "", stderr: "", exitCode, timedOut };
+      };
+      const r = await runCocotb(runner, { verilogSources: ["x.v"], toplevel: "x", pythonModule: "test_x", cwd });
+      assert.equal(r.executedTests, 1);
+      assert.equal(r.success, success);
+      assert.equal(r.errors.length === 0, success);
+    }
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("declared XML counts must match actual cases in each suite and the aggregate", () => {
+  const suite = '<testsuite tests="1" failures="0"><testcase name="x"/></testsuite>';
+  assert.equal(parseCocotbXml(suite).success, true);
+  for (const xml of [suite.replace('failures="0"', 'failures="1"'),
+    `<testsuites tests="2">${suite}</testsuites>`]) {
+    const r = parseCocotbXml(xml);
+    assert.equal(r.success, false);
+    assert.match(r.errors.join(" "), /Inconsistent XML/);
+  }
 });

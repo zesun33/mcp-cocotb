@@ -13,7 +13,11 @@ export interface TestCaseResult {
 export interface CocotbRunResult {
   success: boolean;
   totalTests: number;
+  executedTests: number;
+  skippedTests: number;
   passedTests: number;
+  exitCode?: number;
+  timedOut?: boolean;
   failedTests: number;
   durationSeconds: number;
   simulator?: string;
